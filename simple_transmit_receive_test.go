@@ -26,7 +26,7 @@ func TestSimpleTransmitReceive(t *testing.T) {
 
 	rxBuffers := make([][]uint32, len(setup.nodes))
 
-	for cycle := range 5_000 {
+	for cycle := range 3_000 {
 		err := setup.sim.Tick()
 		if err != nil {
 			t.Fatalf("error whilst ticking simulation: %v", err)

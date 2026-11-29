@@ -39,25 +39,25 @@ var programTXWrapFrom uint = 12
 var programTXWrapTo uint = 6
 
 var programRX = memory.NewProgram([]uint16{
-	//		 .wrap_target
-	instr.NewIRQ(true, false, 7).Encode(),                                             // 0: irq    clear 7
-	instr.NewWait(false, instr.WaitSourcePin, 1).Encode(),                             // 1: wait   0 pin, 1
-	instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewDelay(1).Encode(),      // 2: set    x, 7             [1]
-	instr.NewJump(instr.JumpPin, 11).Encode() | instr.NewDelay(1).Encode(),            // 3: jmp    pin, 11          [1]
-	instr.NewSet(instr.SetDestinationY, 31).Encode(),                                  // 4: set    y, 31
-	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(2).Encode(), // 5: wait   1 pin, 1         [2]
-	instr.NewIn(instr.InSourcePins, 1).Encode(),                                       // 6: in     pins, 1
-	instr.NewJump(instr.JumpYNonZeroThenDecrement, 5).Encode(),                        // 7: jmp    y--, 5
-	instr.NewPushPull(false, false, false).Encode(),                                   // 8: push   noblock
-	instr.NewJump(instr.JumpXNonZeroThenDecrement, 5).Encode(),                        // 9: jmp    x--, 5
-	//		 .wrap
-	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(3).Encode(), // 10: wait   1 pin, 1        [3]
-	instr.NewJump(instr.JumpPin, 0).Encode(),                                          // 11: jmp    pin, 0
-	instr.NewJump(instr.JumpAlways, 10).Encode(),                                      // 12: jmp    10
+	instr.NewSet(instr.SetDestinationY, 31).Encode(),                                  //  0: set    y, 31
+	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(2).Encode(), //  1: wait   1 pin, 1               [2]
+	instr.NewIn(instr.InSourcePins, 1).Encode() | instr.NewDelay(1).Encode(),          //  2: in     pins, 1                [1]
+	instr.NewJump(instr.JumpYNonZeroThenDecrement, 1).Encode(),                        //  3: jmp    y--, 1
+	instr.NewJump(instr.JumpXNonZeroThenDecrement, 0).Encode(),                        //  4: jmp    x--, 0
+	instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewDelay(11).Encode(),     //  5: set    x, 7                   [11]
+	instr.NewIRQ(true, false, 7).Encode(),                                             //  6: irq    clear 7
+	instr.NewWait(false, instr.WaitSourcePin, 1).Encode(),                             //  7: wait   0 pin, 1
+	instr.NewIRQ(false, false, 7).Encode(),                                            //  8: irq    nowait 7
+	instr.NewJump(instr.JumpPin, 0).Encode(),                                          //  9: jmp    pin, 0
+	//     .wrap_target
+	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(5).Encode(), // 10: wait   1 pin, 1               [5]
+	instr.NewJump(instr.JumpPin, 6).Encode(),                                          // 11: jmp    pin, 6
+	//     .wrap
 })
 
-var programRXWrapFrom uint = 2
-var programRXWrapTo uint = 0
+var programRXEntryPoint uint = 5
+var programRXWrapFrom uint = 11
+var programRXWrapTo uint = 10
 
 var ebdPinNum uint = 6
 var ebcPinNum uint = 7
@@ -212,7 +212,7 @@ func setupRX(r *pio.RP2040) error {
 	if err != nil {
 		return err
 	}
-	err = sm.SetJumpPin(ebcPinNum)
+	err = sm.SetJumpPin(ebdPinNum)
 	if err != nil {
 		return err
 	}
@@ -229,7 +229,7 @@ func setupRX(r *pio.RP2040) error {
 		return err
 	}
 
-	sm.Init(offset)
+	sm.Init(offset + programRXEntryPoint)
 	sm.SetEnabled(true)
 
 	return nil
