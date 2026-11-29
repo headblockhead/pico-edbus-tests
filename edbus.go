@@ -17,12 +17,12 @@ var systemClock float32 = (125 * 1000 * 1000)
 var edbusClock float32 = (125 * 1000 * 1000)
 
 var programTX = memory.NewProgram([]uint16{
-	instr.NewPushPull(true, false, true).Encode() | instr.NewSideset(0b00).Encode(2, false),   //  0: pull   block           side 0
-	instr.NewOut(instr.OutDestinationY, 1).Encode() | instr.NewSideset(0b00).Encode(2, false), //  1: out    y, 1            side 0
-	instr.NewJump(instr.JumpYZero, 9).Encode() | instr.NewSideset(0b00).Encode(2, false),      //  2: jmp    !y, 9           side 0
-	instr.EncodeNOP() | instr.NewSideset(0b11).Encode(2, false) | instr.NewDelay(3).Encode(),  //  3: nop                    side 3 [3]
-	instr.NewJump(instr.JumpPin, 10).Encode() | instr.NewSideset(0b11).Encode(2, false),       //  4: jmp    pin, 10         side 3
-	instr.NewIRQ(false, true, 0).Encode() | instr.NewSideset(0b11).Encode(2, false),           //  5: irq    wait 0          side 3
+	instr.NewPushPull(true, false, true).Encode() | instr.NewSideset(0b00).Encode(2, false),                          //  0: pull   block           side 0
+	instr.NewOut(instr.OutDestinationY, 1).Encode() | instr.NewSideset(0b00).Encode(2, false),                        //  1: out    y, 1            side 0
+	instr.NewJump(instr.JumpYZero, 9).Encode() | instr.NewSideset(0b00).Encode(2, false),                             //  2: jmp    !y, 9           side 0
+	instr.EncodeNOP() | instr.NewSideset(0b11).Encode(2, false) | instr.NewDelay(2).Encode(),                         //  3: nop                    side 3 [2]
+	instr.NewJump(instr.JumpPin, 10).Encode() | instr.NewSideset(0b11).Encode(2, false) | instr.NewDelay(1).Encode(), //  4: jmp    pin, 10         side 3 [1]
+	instr.NewIRQ(false, true, 0).Encode() | instr.NewSideset(0b11).Encode(2, false),                                  //  5: irq    wait 0          side 3
 	//     .wrap_target
 	instr.NewPushPull(true, false, true).Encode() | instr.NewSideset(0b11).Encode(2, false),                                           //  6: pull   block           side 3
 	instr.NewWait(false, instr.WaitSourceIRQ, 7).Encode() | instr.NewSideset(0b11).Encode(2, false),                                   //  7: wait   0 irq, 7        side 3
@@ -44,13 +44,13 @@ var programRX = memory.NewProgram([]uint16{
 	instr.NewIn(instr.InSourcePins, 1).Encode() | instr.NewDelay(1).Encode(),          //  2: in     pins, 1                [1]
 	instr.NewJump(instr.JumpYNonZeroThenDecrement, 1).Encode(),                        //  3: jmp    y--, 1
 	instr.NewJump(instr.JumpXNonZeroThenDecrement, 0).Encode(),                        //  4: jmp    x--, 0
-	instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewDelay(11).Encode(),     //  5: set    x, 7                   [11]
+	instr.NewSet(instr.SetDestinationX, 7).Encode(),                                   //  5: set    x, 7
 	instr.NewIRQ(true, false, 7).Encode(),                                             //  6: irq    clear 7
 	instr.NewWait(false, instr.WaitSourcePin, 1).Encode(),                             //  7: wait   0 pin, 1
 	instr.NewIRQ(false, false, 7).Encode(),                                            //  8: irq    nowait 7
 	instr.NewJump(instr.JumpPin, 0).Encode(),                                          //  9: jmp    pin, 0
 	//     .wrap_target
-	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(5).Encode(), // 10: wait   1 pin, 1               [5]
+	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(6).Encode(), // 10: wait   1 pin, 1               [6]
 	instr.NewJump(instr.JumpPin, 6).Encode(),                                          // 11: jmp    pin, 6
 	//     .wrap
 })
