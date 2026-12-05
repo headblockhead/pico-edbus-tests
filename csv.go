@@ -22,7 +22,7 @@ func tickAndWriteCSV(t *testing.T, setup edbusSetup, w *csv.Writer) {
 	if err != nil {
 		t.Fatalf("error whilst ticking simulation: %v", err)
 	}
-	endTestCSVRow(setup, row)
+	endTestCSVRow(setup, &row)
 	writeTestCSVRow(t, w, row)
 }
 
@@ -121,14 +121,14 @@ func beginTestCSVRow(setup edbusSetup) (row csvRow) {
 	return row
 }
 
-func endTestCSVRow(setup edbusSetup, row csvRow) {
-	for i, nodeRow := range row.nodes {
+func endTestCSVRow(setup edbusSetup, row *csvRow) {
+	for i := range row.nodes {
 		node := setup.nodes[i]
 
-		nodeRow.TXEBD = ((node.pio.PinOutputEnables()>>ebdPinNum)&1 == 1)
-		nodeRow.TXEBC = ((node.pio.PinOutputEnables()>>ebcPinNum)&1 == 1)
-		nodeRow.RXEBD = ((node.pio.PinInputs()>>ebdPinNum)&1 == 1)
-		nodeRow.RXEBC = ((node.pio.PinInputs()>>ebcPinNum)&1 == 1)
+		row.nodes[i].TXEBD = ((node.pio.PinOutputEnables()>>ebdPinNum)&1 == 1)
+		row.nodes[i].TXEBC = ((node.pio.PinOutputEnables()>>ebcPinNum)&1 == 1)
+		row.nodes[i].RXEBD = ((node.pio.PinInputs()>>ebdPinNum)&1 == 1)
+		row.nodes[i].RXEBC = ((node.pio.PinInputs()>>ebcPinNum)&1 == 1)
 	}
 
 	row.EBDShared = setup.ebd.LogicLevel()
