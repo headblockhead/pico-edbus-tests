@@ -12,10 +12,6 @@ import (
 	"git.edwardh.dev/pio/statemachine"
 )
 
-var systemClock float32 = (125 * 1000 * 1000)
-
-var edbusClock float32 = (125 * 1000 * 1000)
-
 var programTX = memory.NewProgram([]uint16{
 	instr.NewPushPull(true, false, true).Encode() | instr.NewSideset(0b00).Encode(2, false),                           //  0: pull   block           side 0
 	instr.NewOut(instr.OutDestinationY, 1).Encode() | instr.NewSideset(0b00).Encode(2, false),                         //  1: out    y, 1            side 0
@@ -33,6 +29,7 @@ var programTX = memory.NewProgram([]uint16{
 	instr.NewIRQ(false, true, 1).Encode() | instr.NewSideset(0b11).Encode(2, false) | instr.NewDelay(7).Encode(),                // 12: irq    wait 1          side 3 [7]
 	//     .wrap
 })
+var txProgramStrings, _ = programTX.Strings(2, false)
 
 var programTXEntryPoint uint = 6
 var programTXWrapFrom uint = 12
@@ -54,6 +51,7 @@ var programRX = memory.NewProgram([]uint16{
 	instr.NewJump(instr.JumpPin, 6).Encode(),                                          // 11: jmp    pin, 6
 	//     .wrap
 })
+var rxProgramStrings, _ = programRX.Strings(0, false)
 
 var programRXEntryPoint uint = 5
 var programRXWrapFrom uint = 11
@@ -65,75 +63,75 @@ var edbusPIONum uint = 0
 var txSMNum uint = 0
 var rxSMNum uint = 1
 
-func setupTX(r *pio.RP2040) error {
+func setupTX(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
 	if ebdPinNum+1 != ebcPinNum {
-		return errors.New("ebd+1 != ebc")
+		return offset, errors.New("ebd+1 != ebc")
 	}
 
 	pio, err := r.PIO(edbusPIONum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	memoryWriter := pio.MemoryWriter()
-	offset, err := memoryWriter.AddProgram(programTX)
+	offset, err = memoryWriter.AddProgram(programTX)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	sm, err := pio.StateMachine(txSMNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	err = sm.SetWrap(programTXWrapTo+offset, programTXWrapFrom+offset)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetBaseInPin(ebdPinNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetJumpPin(ebdPinNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetBaseSidesetPin(ebdPinNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetSideset(2, false, true)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetFIFOJoin(statemachine.FIFOJoinTX)
 	if err != nil {
-		return err
+		return offset, err
 	}
-	err = sm.SetClockDivisor(systemClock / edbusClock)
+	err = sm.SetClockDivisor(float32(clockDivisor))
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetOutShift(false, false, 32)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	err = pio.SetPinOutput(ebdPinNum, true)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = pio.SetPinOutputEnable(ebdPinNum, true)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = pio.SetPinOutput(ebcPinNum, true)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = pio.SetPinOutputEnable(ebcPinNum, true)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	var gpioFunction gpio.Function
@@ -143,23 +141,23 @@ func setupTX(r *pio.RP2040) error {
 	case 1:
 		gpioFunction = gpio.FunctionPIO1
 	default:
-		return errors.New("unknown pio")
+		return offset, errors.New("unknown pio")
 	}
 	ebdG, err := r.GPIO(ebdPinNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	ebdP, err := r.Pad(ebdPinNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	ebcG, err := r.GPIO(ebcPinNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	ebcP, err := r.Pad(ebcPinNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	ebdG.SetFunction(gpioFunction)
@@ -173,92 +171,108 @@ func setupTX(r *pio.RP2040) error {
 
 	err = pio.SetPinOutput(ebdPinNum, false)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = pio.SetPinOutput(ebcPinNum, false)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	sm.Init(offset + programTXEntryPoint)
 	sm.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
 	sm.SetEnabled(true)
 
-	return nil
+	return offset, nil
 }
 
-func setupRX(r *pio.RP2040) error {
+func setupRX(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
 	if ebdPinNum+1 != ebcPinNum {
-		return errors.New("ebd+1 != ebc")
+		return offset, errors.New("ebd+1 != ebc")
 	}
 
 	pio, err := r.PIO(edbusPIONum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	memoryWriter := pio.MemoryWriter()
-	offset, err := memoryWriter.AddProgram(programRX)
+	offset, err = memoryWriter.AddProgram(programRX)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	sm, err := pio.StateMachine(rxSMNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	err = sm.SetWrap(programRXWrapTo+offset, programRXWrapFrom+offset)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetBaseInPin(ebdPinNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetJumpPin(ebdPinNum)
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetFIFOJoin(statemachine.FIFOJoinRX)
 	if err != nil {
-		return err
+		return offset, err
 	}
-	err = sm.SetClockDivisor(systemClock / edbusClock)
+	err = sm.SetClockDivisor(float32(clockDivisor))
 	if err != nil {
-		return err
+		return offset, err
 	}
 	err = sm.SetInShift(false, true, 32)
 	if err != nil {
-		return err
+		return offset, err
 	}
 
 	sm.Init(offset + programRXEntryPoint)
 	sm.SetEnabled(true)
 
-	return nil
+	return offset, nil
 }
 
-func newEDBUSRP2040(label string) (*pio.RP2040, error) {
-	r := pio.NewRP2040(label)
-
-	err := setupTX(r)
-	if err != nil {
-		return nil, err
-	}
-	err = setupRX(r)
-	if err != nil {
-		return nil, err
-	}
-
-	return r, nil
+type edbusSetupNode struct {
+	r               *pio.RP2040
+	pio             *pioblock.PIOBlock
+	smTX            *statemachine.StateMachine
+	smRX            *statemachine.StateMachine
+	txProgramOffset uint
+	rxProgramOffset uint
 }
 
-type edbusSetupRP2040 struct {
-	r    *pio.RP2040
-	pio  *pioblock.PIOBlock
-	smTX *statemachine.StateMachine
-	smRX *statemachine.StateMachine
+func newEDBUSSetupRP2040(label string, clockDivisor uint) (node edbusSetupNode, err error) {
+	node.r = pio.NewRP2040(label)
+
+	node.pio, err = node.r.PIO(edbusPIONum)
+	if err != nil {
+		return node, err
+	}
+
+	node.txProgramOffset, err = setupTX(node.r, clockDivisor)
+	if err != nil {
+		return node, err
+	}
+	node.smTX, err = node.pio.StateMachine(txSMNum)
+	if err != nil {
+		return node, err
+	}
+
+	node.rxProgramOffset, err = setupRX(node.r, clockDivisor)
+	if err != nil {
+		return node, err
+	}
+	node.smRX, err = node.pio.StateMachine(rxSMNum)
+	if err != nil {
+		return node, err
+	}
+
+	return node, nil
 }
 
 type edbusSetup struct {
@@ -267,13 +281,10 @@ type edbusSetup struct {
 	ebd *simulation.Net
 	ebc *simulation.Net
 
-	nodes []edbusSetupRP2040
+	nodes []edbusSetupNode
 }
 
-func setupSimulation() (edbusSetup, error) {
-	var err error
-	setup := edbusSetup{}
-
+func setupSimulation(clockDivisor uint, nodeCount uint) (setup edbusSetup, err error) {
 	setup.sim = simulation.New()
 
 	setup.ebd = simulation.NewNet("EBD")
@@ -288,26 +299,16 @@ func setupSimulation() (edbusSetup, error) {
 		return setup, err
 	}
 
-	for _, l := range []string{"A", "B", "C", "D", "E"} {
-		node := edbusSetupRP2040{}
+	if nodeCount > 5 {
+		return setup, errors.New("nodeCount > 5")
+	}
 
-		node.r, err = newEDBUSRP2040(l)
+	for _, l := range []string{"A", "B", "C", "D", "E"}[:nodeCount] {
+		node, err := newEDBUSSetupRP2040(l, clockDivisor)
 		if err != nil {
 			return setup, err
 		}
 		err = setup.sim.AddTicker(node.r)
-		if err != nil {
-			return setup, err
-		}
-		node.pio, err = node.r.PIO(edbusPIONum)
-		if err != nil {
-			return setup, err
-		}
-		node.smTX, err = node.pio.StateMachine(txSMNum)
-		if err != nil {
-			return setup, err
-		}
-		node.smRX, err = node.pio.StateMachine(rxSMNum)
 		if err != nil {
 			return setup, err
 		}
