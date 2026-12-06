@@ -28,7 +28,6 @@ func resolveTXIRQs(t *testing.T, setup edbusSetup) {
 			if err != nil {
 				t.Fatalf("failed to clear node [%s]'s done IRQ: %v", node.r.Label(), err)
 			}
-			t.Logf("node [%s] raised a done IRQ at cycle %d", node.r.Label(), setup.sim.TickCount())
 		}
 	}
 }
@@ -40,7 +39,6 @@ func resolveRXFIFOs(t *testing.T, setup edbusSetup, rxBuffers [][]uint32) {
 			if err != nil {
 				t.Fatalf("failed to read word from RX FIFO of node [%s]: %v", node.r.Label(), err)
 			}
-			t.Logf("node [%s] received word: 0x%08X at cycle %d", node.r.Label(), word, setup.sim.TickCount())
 			rxBuffers[i] = append(rxBuffers[i], word)
 		}
 	}

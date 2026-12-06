@@ -37,7 +37,7 @@ var programTXWrapTo uint = 6
 
 var programRX = memory.NewProgram([]uint16{
 	instr.NewSet(instr.SetDestinationY, 31).Encode(),                                  //  0: set    y, 31
-	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(2).Encode(), //  1: wait   1 pin, 1               [2]
+	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(1).Encode(), //  1: wait   1 pin, 1               [1]
 	instr.NewIn(instr.InSourcePins, 1).Encode() | instr.NewDelay(2).Encode(),          //  2: in     pins, 1                [2]
 	instr.NewJump(instr.JumpYNonZeroThenDecrement, 1).Encode(),                        //  3: jmp    y--, 1
 	instr.NewJump(instr.JumpXNonZeroThenDecrement, 0).Encode(),                        //  4: jmp    x--, 0
@@ -246,7 +246,7 @@ type edbusSetupNode struct {
 	rxProgramOffset uint
 }
 
-func newEDBUSSetupRP2040(label string, clockDivisor uint) (node edbusSetupNode, err error) {
+func newEDBUSSetupRP2040(label string, clockDivisor uint, rxTickOffset uint) (node edbusSetupNode, err error) {
 	node.r = pio.NewRP2040(label)
 
 	node.pio, err = node.r.PIO(edbusPIONum)
@@ -272,6 +272,11 @@ func newEDBUSSetupRP2040(label string, clockDivisor uint) (node edbusSetupNode, 
 		return node, err
 	}
 
+	for range rxTickOffset {
+		node.smRX.ForceInstruction(instr.EncodeNOP())
+		node.smRX.Tick()
+	}
+
 	return node, nil
 }
 
@@ -284,7 +289,7 @@ type edbusSetup struct {
 	nodes []edbusSetupNode
 }
 
-func setupSimulation(clockDivisor uint, nodeCount uint) (setup edbusSetup, err error) {
+func setupSimulation(clockDivisor uint, rxTickOffset uint, nodeCount uint) (setup edbusSetup, err error) {
 	setup.sim = simulation.New()
 
 	setup.ebd = simulation.NewNet("EBD")
@@ -304,7 +309,7 @@ func setupSimulation(clockDivisor uint, nodeCount uint) (setup edbusSetup, err e
 	}
 
 	for _, l := range []string{"A", "B", "C", "D", "E"}[:nodeCount] {
-		node, err := newEDBUSSetupRP2040(l, clockDivisor)
+		node, err := newEDBUSSetupRP2040(l, clockDivisor, rxTickOffset)
 		if err != nil {
 			return setup, err
 		}
