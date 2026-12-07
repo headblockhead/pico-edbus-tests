@@ -2,6 +2,9 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"path/filepath"
+	"testing"
 
 	"git.edwardh.dev/pio"
 	"git.edwardh.dev/pio/gpio"
@@ -12,91 +15,72 @@ import (
 	"git.edwardh.dev/pio/statemachine"
 )
 
-var programTX = memory.NewProgram([]uint16{
+var EBDPinNumber uint = 6
+var EBCPinNumber uint = 7
+var PIOBlockNumber uint = 0
+var TXStateMachineNumber uint = 0
+var RXStateMachineNumber uint = 1
+
+var ErrorIRQNumber uint = 0
+var DoneIRQNumber uint = 1
+var BusyIRQNumber uint = 7
+
+var ProgramTX = memory.NewProgram([]uint16{
 	instr.NewPushPull(true, false, true).Encode() | instr.NewSideset(0b00).Encode(2, false),                           //  0: pull   block           side 0
 	instr.NewOut(instr.OutDestinationY, 1).Encode() | instr.NewSideset(0b00).Encode(2, false),                         //  1: out    y, 1            side 0
 	instr.NewJump(instr.JumpYZero, 9).Encode() | instr.NewSideset(0b00).Encode(2, false) | instr.NewDelay(2).Encode(), //  2: jmp    !y, 9           side 0 [2]
 	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewSideset(0b11).Encode(2, false),                    //  3: wait   1 pin, 1        side 3
 	instr.NewJump(instr.JumpPin, 10).Encode() | instr.NewSideset(0b11).Encode(2, false),                               //  4: jmp    pin, 10         side 3
-	instr.NewIRQ(false, true, 0).Encode() | instr.NewSideset(0b11).Encode(2, false),                                   //  5: irq    wait 0          side 3
+	instr.NewIRQ(false, true, ErrorIRQNumber).Encode() | instr.NewSideset(0b11).Encode(2, false),                      //  5: irq    wait error_irq  side 3
 	//     .wrap_target
 	instr.NewPushPull(true, false, true).Encode() | instr.NewSideset(0b11).Encode(2, false),                                     //  6: pull   block           side 3
-	instr.NewWait(false, instr.WaitSourceIRQ, 7).Encode() | instr.NewSideset(0b11).Encode(2, false),                             //  7: wait   0 irq, 7        side 3
+	instr.NewWait(false, instr.WaitSourceIRQ, BusyIRQNumber).Encode() | instr.NewSideset(0b11).Encode(2, false),                 //  7: wait   0 irq, busy_irq side 3
 	instr.NewJump(instr.JumpAlways, 10).Encode() | instr.NewSideset(0b01).Encode(2, false) | instr.NewDelay(7).Encode(),         //  8: jmp    10              side 1 [7]
 	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewSideset(0b10).Encode(2, false) | instr.NewDelay(1).Encode(), //  9: wait   1 pin, 1        side 2 [1]
 	instr.NewJump(instr.JumpOSRENotEmpty, 1).Encode() | instr.NewSideset(0b00).Encode(2, false),                                 // 10: jmp    !osre, 1        side 0
 	instr.NewJump(instr.JumpXNonZeroThenDecrement, 0).Encode() | instr.NewSideset(0b00).Encode(2, false),                        // 11: jmp    x--, 0          side 0
-	instr.NewIRQ(false, true, 1).Encode() | instr.NewSideset(0b11).Encode(2, false) | instr.NewDelay(7).Encode(),                // 12: irq    wait 1          side 3 [7]
+	instr.NewIRQ(false, true, DoneIRQNumber).Encode() | instr.NewSideset(0b11).Encode(2, false) | instr.NewDelay(7).Encode(),    // 12: irq    wait done_irq   side 3 [7]
 	//     .wrap
 })
-var txProgramStrings, _ = programTX.Strings(2, false)
 
-var programTXEntryPoint uint = 6
-var programTXWrapFrom uint = 12
-var programTXWrapTo uint = 6
+var ProgramTXEntryPoint uint = 6
+var ProgramTXWrapFrom uint = 12
+var ProgramTXWrapTo uint = 6
 
-var programRX = memory.NewProgram([]uint16{
-	instr.NewSet(instr.SetDestinationY, 31).Encode(),                                  //  0: set    y, 31
-	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(1).Encode(), //  1: wait   1 pin, 1               [1]
-	instr.NewIn(instr.InSourcePins, 1).Encode() | instr.NewDelay(2).Encode(),          //  2: in     pins, 1                [2]
-	instr.NewJump(instr.JumpYNonZeroThenDecrement, 1).Encode(),                        //  3: jmp    y--, 1
-	instr.NewJump(instr.JumpXNonZeroThenDecrement, 0).Encode(),                        //  4: jmp    x--, 0
-	instr.NewSet(instr.SetDestinationX, 7).Encode(),                                   //  5: set    x, 7
-	instr.NewIRQ(true, false, 7).Encode(),                                             //  6: irq    clear 7
-	instr.NewWait(false, instr.WaitSourcePin, 1).Encode(),                             //  7: wait   0 pin, 1
-	instr.NewIRQ(false, false, 7).Encode(),                                            //  8: irq    7
-	instr.NewJump(instr.JumpPin, 0).Encode() | instr.NewDelay(5).Encode(),             //  9: jmp    pin, 0                 [5]
-	//     .wrap_target
-	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(6).Encode(), // 10: wait   1 pin, 1               [6]
-	instr.NewJump(instr.JumpPin, 6).Encode(),                                          // 11: jmp    pin, 6
-	//     .wrap
-})
-var rxProgramStrings, _ = programRX.Strings(0, false)
-
-var programRXEntryPoint uint = 5
-var programRXWrapFrom uint = 11
-var programRXWrapTo uint = 10
-
-var ebdPinNum uint = 6
-var ebcPinNum uint = 7
-var edbusPIONum uint = 0
-var txSMNum uint = 0
-var rxSMNum uint = 1
-
-func setupTX(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
-	if ebdPinNum+1 != ebcPinNum {
+func ProgramTXInit(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
+	if EBDPinNumber+1 != EBCPinNumber {
 		return offset, errors.New("ebd+1 != ebc")
 	}
 
-	pio, err := r.PIO(edbusPIONum)
+	pio, err := r.PIO(PIOBlockNumber)
 	if err != nil {
 		return offset, err
 	}
 
 	memoryWriter := pio.MemoryWriter()
-	offset, err = memoryWriter.AddProgram(programTX)
+	offset, err = memoryWriter.AddProgram(ProgramTX)
 	if err != nil {
 		return offset, err
 	}
 
-	sm, err := pio.StateMachine(txSMNum)
+	sm, err := pio.StateMachine(TXStateMachineNumber)
 	if err != nil {
 		return offset, err
 	}
 
-	err = sm.SetWrap(programTXWrapTo+offset, programTXWrapFrom+offset)
+	err = sm.SetWrap(ProgramTXWrapTo+offset, ProgramTXWrapFrom+offset)
 	if err != nil {
 		return offset, err
 	}
-	err = sm.SetBaseInPin(ebdPinNum)
+	err = sm.SetBaseInPin(EBDPinNumber)
 	if err != nil {
 		return offset, err
 	}
-	err = sm.SetJumpPin(ebdPinNum)
+	err = sm.SetJumpPin(EBDPinNumber)
 	if err != nil {
 		return offset, err
 	}
-	err = sm.SetBaseSidesetPin(ebdPinNum)
+	err = sm.SetBaseSidesetPin(EBDPinNumber)
 	if err != nil {
 		return offset, err
 	}
@@ -117,25 +101,25 @@ func setupTX(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
 		return offset, err
 	}
 
-	err = pio.SetPinOutput(ebdPinNum, true)
+	err = pio.SetPinOutput(EBDPinNumber, true)
 	if err != nil {
 		return offset, err
 	}
-	err = pio.SetPinOutputEnable(ebdPinNum, true)
+	err = pio.SetPinOutputEnable(EBDPinNumber, true)
 	if err != nil {
 		return offset, err
 	}
-	err = pio.SetPinOutput(ebcPinNum, true)
+	err = pio.SetPinOutput(EBCPinNumber, true)
 	if err != nil {
 		return offset, err
 	}
-	err = pio.SetPinOutputEnable(ebcPinNum, true)
+	err = pio.SetPinOutputEnable(EBCPinNumber, true)
 	if err != nil {
 		return offset, err
 	}
 
 	var gpioFunction gpio.Function
-	switch edbusPIONum {
+	switch PIOBlockNumber {
 	case 0:
 		gpioFunction = gpio.FunctionPIO0
 	case 1:
@@ -143,19 +127,19 @@ func setupTX(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
 	default:
 		return offset, errors.New("unknown pio")
 	}
-	ebdG, err := r.GPIO(ebdPinNum)
+	ebdG, err := r.GPIO(EBDPinNumber)
 	if err != nil {
 		return offset, err
 	}
-	ebdP, err := r.Pad(ebdPinNum)
+	ebdP, err := r.Pad(EBDPinNumber)
 	if err != nil {
 		return offset, err
 	}
-	ebcG, err := r.GPIO(ebcPinNum)
+	ebcG, err := r.GPIO(EBCPinNumber)
 	if err != nil {
 		return offset, err
 	}
-	ebcP, err := r.Pad(ebcPinNum)
+	ebcP, err := r.Pad(EBCPinNumber)
 	if err != nil {
 		return offset, err
 	}
@@ -169,52 +153,85 @@ func setupTX(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
 	ebcP.SetPullDown(false)
 	ebcP.SetPullUp(true)
 
-	err = pio.SetPinOutput(ebdPinNum, false)
+	err = pio.SetPinOutput(EBDPinNumber, false)
 	if err != nil {
 		return offset, err
 	}
-	err = pio.SetPinOutput(ebcPinNum, false)
+	err = pio.SetPinOutput(EBCPinNumber, false)
 	if err != nil {
 		return offset, err
 	}
 
-	sm.Init(offset + programTXEntryPoint)
+	err = sm.Init(offset + ProgramTXEntryPoint)
+	if err != nil {
+		return offset, err
+	}
 	sm.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
 	sm.SetEnabled(true)
 
 	return offset, nil
 }
 
-func setupRX(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
-	if ebdPinNum+1 != ebcPinNum {
+func onErrorIRQ(stateMachineRX *statemachine.StateMachine) {
+	stateMachineRX.ClearFIFOs()
+	stateMachineRX.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
+}
+
+func onDoneIRQ(stateMachineTX *statemachine.StateMachine) {
+	stateMachineTX.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
+}
+
+var ProgramRX = memory.NewProgram([]uint16{
+	instr.NewSet(instr.SetDestinationY, 31).Encode(),                                  //  0: set    y, 31
+	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(1).Encode(), //  1: wait   1 pin, 1               [1]
+	instr.NewIn(instr.InSourcePins, 1).Encode() | instr.NewDelay(2).Encode(),          //  2: in     pins, 1                [2]
+	instr.NewJump(instr.JumpYNonZeroThenDecrement, 1).Encode(),                        //  3: jmp    y--, 1
+	instr.NewJump(instr.JumpXNonZeroThenDecrement, 0).Encode(),                        //  4: jmp    x--, 0
+	instr.NewSet(instr.SetDestinationX, 7).Encode(),                                   //  5: set    x, 7
+	instr.NewIRQ(true, false, BusyIRQNumber).Encode(),                                 //  6: irq    clear busy_irq
+	instr.NewWait(false, instr.WaitSourcePin, 1).Encode(),                             //  7: wait   0 pin, 1
+	instr.NewIRQ(false, false, BusyIRQNumber).Encode(),                                //  8: irq    busy_irq
+	instr.NewJump(instr.JumpPin, 0).Encode() | instr.NewDelay(5).Encode(),             //  9: jmp    pin, 0                 [5]
+	//     .wrap_target
+	instr.NewWait(true, instr.WaitSourcePin, 1).Encode() | instr.NewDelay(6).Encode(), // 10: wait   1 pin, 1               [6]
+	instr.NewJump(instr.JumpPin, 6).Encode(),                                          // 11: jmp    pin, 6
+	//     .wrap
+})
+
+var ProgramRXEntryPoint uint = 5
+var ProgramRXWrapFrom uint = 11
+var ProgramRXWrapTo uint = 10
+
+func ProgramRXInit(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
+	if EBDPinNumber+1 != EBCPinNumber {
 		return offset, errors.New("ebd+1 != ebc")
 	}
 
-	pio, err := r.PIO(edbusPIONum)
+	pio, err := r.PIO(PIOBlockNumber)
 	if err != nil {
 		return offset, err
 	}
 
 	memoryWriter := pio.MemoryWriter()
-	offset, err = memoryWriter.AddProgram(programRX)
+	offset, err = memoryWriter.AddProgram(ProgramRX)
 	if err != nil {
 		return offset, err
 	}
 
-	sm, err := pio.StateMachine(rxSMNum)
+	sm, err := pio.StateMachine(RXStateMachineNumber)
 	if err != nil {
 		return offset, err
 	}
 
-	err = sm.SetWrap(programRXWrapTo+offset, programRXWrapFrom+offset)
+	err = sm.SetWrap(ProgramRXWrapTo+offset, ProgramRXWrapFrom+offset)
 	if err != nil {
 		return offset, err
 	}
-	err = sm.SetBaseInPin(ebdPinNum)
+	err = sm.SetBaseInPin(EBDPinNumber)
 	if err != nil {
 		return offset, err
 	}
-	err = sm.SetJumpPin(ebdPinNum)
+	err = sm.SetJumpPin(EBDPinNumber)
 	if err != nil {
 		return offset, err
 	}
@@ -231,121 +248,214 @@ func setupRX(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
 		return offset, err
 	}
 
-	sm.Init(offset + programRXEntryPoint)
+	err = sm.Init(offset + ProgramRXEntryPoint)
+	if err != nil {
+		return offset, err
+	}
 	sm.SetEnabled(true)
 
 	return offset, nil
 }
 
-type edbusSetupNode struct {
-	r               *pio.RP2040
-	pio             *pioblock.PIOBlock
-	smTX            *statemachine.StateMachine
-	smRX            *statemachine.StateMachine
-	txProgramOffset uint
-	rxProgramOffset uint
+type EDBUS struct {
+	Simulation       *simulation.Simulation
+	EBD              *simulation.Net
+	EBC              *simulation.Net
+	Nodes            []*EDBUSNode
+	CSV              *CSV
+	ProgramTXStrings []string
+	ProgramRXStrings []string
 }
 
-func newEDBUSSetupRP2040(label string, clockDivisor uint, rxTickOffset uint) (node edbusSetupNode, err error) {
-	node.r = pio.NewRP2040(label)
+func uintToNodeLabel(i uint) string {
+	c := string(rune('A' + i%26))
+	if i < 26 {
+		return c
+	}
+	return uintToNodeLabel(i/26-1) + c
+}
 
-	node.pio, err = node.r.PIO(edbusPIONum)
-	if err != nil {
-		return node, err
-	}
+func NewEDBUS(t *testing.T, clockDivisor uint, nodeCount uint) (*EDBUS, error) {
+	edbus := &EDBUS{}
+	edbus.Simulation = simulation.New()
 
-	node.txProgramOffset, err = setupTX(node.r, clockDivisor)
+	edbus.EBD = simulation.NewNet("EBD")
+	err := edbus.Simulation.AddNet(edbus.EBD)
 	if err != nil {
-		return node, err
-	}
-	node.smTX, err = node.pio.StateMachine(txSMNum)
-	if err != nil {
-		return node, err
-	}
-
-	node.rxProgramOffset, err = setupRX(node.r, clockDivisor)
-	if err != nil {
-		return node, err
-	}
-	node.smRX, err = node.pio.StateMachine(rxSMNum)
-	if err != nil {
-		return node, err
+		return nil, err
 	}
 
-	for range rxTickOffset {
-		node.smRX.ForceInstruction(instr.EncodeNOP())
-		node.smRX.Tick()
+	edbus.EBC = simulation.NewNet("EBC")
+	err = edbus.Simulation.AddNet(edbus.EBC)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range nodeCount {
+		label := uintToNodeLabel(i)
+
+		node, err := NewEDBUSNode(label, clockDivisor)
+		if err != nil {
+			return nil, err
+		}
+		err = edbus.Simulation.AddTicker(node.RP2040)
+		if err != nil {
+			return nil, err
+		}
+
+		ebdCon, err := node.RP2040.Connection(EBDPinNumber)
+		if err != nil {
+			return nil, err
+		}
+		err = edbus.EBD.Connect(ebdCon)
+		if err != nil {
+			return nil, err
+		}
+		ebcCon, err := node.RP2040.Connection(EBCPinNumber)
+		if err != nil {
+			return nil, err
+		}
+		err = edbus.EBC.Connect(ebcCon)
+		if err != nil {
+			return nil, err
+		}
+
+		edbus.Nodes = append(edbus.Nodes, node)
+	}
+
+	edbus.CSV = NewCSV(edbus)
+	edbus.ProgramTXStrings, err = ProgramTX.Strings(2, false)
+	if err != nil {
+		return nil, err
+	}
+	edbus.ProgramRXStrings, err = ProgramRX.Strings(0, false)
+	if err != nil {
+		return nil, err
+	}
+
+	t.Cleanup(func() {
+		if t.Failed() {
+			err := edbus.CSV.WriteToFile(filepath.Join(t.ArtifactDir(), "trace.csv"))
+			if err != nil {
+				t.Errorf("failed to write trace.csv: %v", err)
+			}
+		}
+	})
+
+	return edbus, nil
+}
+
+func (edbus *EDBUS) Tick() error {
+	edbus.CSV.BeginRow(edbus)
+	err := edbus.Simulation.Tick()
+	if err != nil {
+		return err
+	}
+	edbus.CSV.EndRow(edbus)
+	return nil
+}
+
+func (edbus *EDBUS) CheckTXIRQs(onError func(node *EDBUSNode) error, onDone func(node *EDBUSNode) error) error {
+	for _, node := range edbus.Nodes {
+		err := node.CheckTXIRQs(func() error {
+			return onError(node)
+		}, func() error {
+			return onDone(node)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (edbus *EDBUS) ReadRXFIFOs(rxBuffers [][]uint32) error {
+	for i, node := range edbus.Nodes {
+		if !node.StateMachineRX.FIFORXReader().IsEmpty() {
+			word, err := node.StateMachineRX.FIFORXReader().Read()
+			if err != nil {
+				return fmt.Errorf("error reading node [%s]'s RX FIFO: %w", node.RP2040.Label(), err)
+			}
+			rxBuffers[i] = append(rxBuffers[i], word)
+		}
+	}
+	return nil
+}
+
+type EDBUSNode struct {
+	RP2040   *pio.RP2040
+	PIOBlock *pioblock.PIOBlock
+
+	StateMachineTX  *statemachine.StateMachine
+	ProgramTXOffset uint
+
+	StateMachineRX  *statemachine.StateMachine
+	ProgramRXOffset uint
+}
+
+func NewEDBUSNode(label string, clockDivisor uint) (*EDBUSNode, error) {
+	node := &EDBUSNode{}
+	node.RP2040 = pio.NewRP2040(label)
+
+	var err error
+	node.PIOBlock, err = node.RP2040.PIO(PIOBlockNumber)
+	if err != nil {
+		return nil, err
+	}
+
+	node.ProgramTXOffset, err = ProgramTXInit(node.RP2040, clockDivisor)
+	if err != nil {
+		return nil, err
+	}
+	node.StateMachineTX, err = node.PIOBlock.StateMachine(TXStateMachineNumber)
+	if err != nil {
+		return nil, err
+	}
+
+	node.ProgramRXOffset, err = ProgramRXInit(node.RP2040, clockDivisor)
+	if err != nil {
+		return nil, err
+	}
+	node.StateMachineRX, err = node.PIOBlock.StateMachine(RXStateMachineNumber)
+	if err != nil {
+		return nil, err
 	}
 
 	return node, nil
 }
 
-type edbusSetup struct {
-	sim *simulation.Simulation
-
-	ebd *simulation.Net
-	ebc *simulation.Net
-
-	nodes []edbusSetupNode
+func (node *EDBUSNode) CheckTXIRQs(onError func() error, onDone func() error) error {
+	if (node.PIOBlock.IRQs()>>ErrorIRQNumber)&1 == 1 {
+		onErrorIRQ(node.StateMachineTX)
+		err := node.PIOBlock.SetIRQ(ErrorIRQNumber, false)
+		if err != nil {
+			return fmt.Errorf("error clearing node [%s]'s error IRQ: %w", node.RP2040.Label(), err)
+		}
+		err = onError()
+		if err != nil {
+			return fmt.Errorf("error handling node [%s]'s error IRQ: %w", node.RP2040.Label(), err)
+		}
+	}
+	if (node.PIOBlock.IRQs()>>uint8(DoneIRQNumber))&1 == 1 {
+		onDoneIRQ(node.StateMachineTX)
+		err := node.PIOBlock.SetIRQ(DoneIRQNumber, false)
+		if err != nil {
+			return fmt.Errorf("error clearing node [%s]'s done IRQ: %w", node.RP2040.Label(), err)
+		}
+		err = onDone()
+		if err != nil {
+			return fmt.Errorf("error handling node [%s]'s done IRQ: %w", node.RP2040.Label(), err)
+		}
+	}
+	return nil
 }
 
-func setupSimulation(clockDivisor uint, rxTickOffset uint, nodeCount uint) (setup edbusSetup, err error) {
-	setup.sim = simulation.New()
-
-	setup.ebd = simulation.NewNet("EBD")
-	err = setup.sim.AddNet(setup.ebd)
-	if err != nil {
-		return setup, err
+func (node *EDBUSNode) TransmitMessage(message [8]uint32) error {
+	for i, word := range message {
+		err := node.StateMachineTX.FIFOTXWriter().Write(word)
+		if err != nil {
+			return fmt.Errorf("failed to write word index %d to node [%s]'s TX FIFO: %w", i, node.RP2040.Label(), err)
+		}
 	}
-
-	setup.ebc = simulation.NewNet("EBC")
-	err = setup.sim.AddNet(setup.ebc)
-	if err != nil {
-		return setup, err
-	}
-
-	if nodeCount > 5 {
-		return setup, errors.New("nodeCount > 5")
-	}
-
-	for _, l := range []string{"A", "B", "C", "D", "E"}[:nodeCount] {
-		node, err := newEDBUSSetupRP2040(l, clockDivisor, rxTickOffset)
-		if err != nil {
-			return setup, err
-		}
-		err = setup.sim.AddTicker(node.r)
-		if err != nil {
-			return setup, err
-		}
-
-		ebdCon, err := node.r.Connection(ebdPinNum)
-		if err != nil {
-			return setup, err
-		}
-		err = setup.ebd.Connect(ebdCon)
-		if err != nil {
-			return setup, err
-		}
-		ebcCon, err := node.r.Connection(ebcPinNum)
-		if err != nil {
-			return setup, err
-		}
-		err = setup.ebc.Connect(ebcCon)
-		if err != nil {
-			return setup, err
-		}
-
-		setup.nodes = append(setup.nodes, node)
-	}
-
-	return setup, nil
-}
-
-func onDoneIRQ(smTX *statemachine.StateMachine) {
-	smTX.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
-}
-
-func onErrorIRQ(smTX *statemachine.StateMachine) {
-	smTX.ClearFIFOs()
-	smTX.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
+	return nil
 }

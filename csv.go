@@ -4,149 +4,140 @@ import (
 	"encoding/csv"
 	"fmt"
 	"os"
-	"path/filepath"
-	"testing"
+	"strconv"
 )
 
-func tickAndWriteCSV(t *testing.T, setup edbusSetup, w *csv.Writer) {
-	row := beginTestCSVRow(setup)
-	err := setup.sim.Tick()
-	if err != nil {
-		t.Fatalf("error whilst ticking simulation: %v", err)
-	}
-	endTestCSVRow(setup, &row)
-	writeTestCSVRow(t, w, row)
+type CSV struct {
+	Rows       []CSVRow
+	NodeLabels []string
 }
 
-func createTestCSV(t *testing.T, setup edbusSetup) *csv.Writer {
-	tracePath := filepath.Join(t.TempDir(), "trace.csv")
-	fileWriter, err := os.Create(tracePath)
-	if err != nil {
-		t.Fatalf("failed to create csv file: %v", err)
-	}
-
-	w := csv.NewWriter(fileWriter)
-	header := []string{}
-	header = append(header, "TickCount")
-	for _, node := range setup.nodes {
-		prefix := node.r.Label()
-		header = append(header, fmt.Sprintf("%s TX Divider", prefix))
-		header = append(header, fmt.Sprintf("%s TX Instruction", prefix))
-		header = append(header, fmt.Sprintf("%s TX Delays", prefix))
-		header = append(header, fmt.Sprintf("%s TX EBD", prefix))
-		header = append(header, fmt.Sprintf("%s TX EBC", prefix))
-
-		header = append(header, fmt.Sprintf("%s RX EBD", prefix))
-		header = append(header, fmt.Sprintf("%s RX EBC", prefix))
-		header = append(header, fmt.Sprintf("%s RX Divider", prefix))
-		header = append(header, fmt.Sprintf("%s RX Instruction", prefix))
-		header = append(header, fmt.Sprintf("%s RX Delays", prefix))
-	}
-	err = w.Write(header)
-	if err != nil {
-		t.Fatalf("failed to write csv header: %v", err)
-	}
-
-	t.Cleanup(func() {
-		w.Flush()
-		err = fileWriter.Close()
-		if err != nil {
-			t.Fatalf("failed to close csv file: %v", err)
-		}
-		if t.Failed() {
-			artefactPath := filepath.Join(t.ArtifactDir(), "trace.csv")
-			os.Rename(tracePath, artefactPath)
-		}
-	})
-	return w
+type CSVRow struct {
+	TickCount int
+	NodeRows  []CSVNodeRow
 }
 
-type csvNodeRow struct {
+type CSVNodeRow struct {
 	Prefix string
 
-	TXDividerTicksRemaining uint32
+	TXDividerTicksRemaining int
 	TXInstruction           string
-	TXDelays                uint
+	TXDelays                int
 	TXEBD                   bool
 	TXEBC                   bool
 
 	RXEBD                   bool
 	RXEBC                   bool
-	RXDividerTicksRemaining uint32
+	RXDividerTicksRemaining int
 	RXInstruction           string
-	RXDelays                uint
+	RXDelays                int
 }
 
-type csvRow struct {
-	TickCount uint64
-
-	nodes []csvNodeRow
+func NewCSV(edbus *EDBUS) *CSV {
+	c := &CSV{}
+	for _, node := range edbus.Nodes {
+		c.NodeLabels = append(c.NodeLabels, node.RP2040.Label())
+	}
+	return c
 }
 
-func beginTestCSVRow(setup edbusSetup) (row csvRow) {
-	row.TickCount = setup.sim.TickCount()
-	for _, node := range setup.nodes {
-		nodeRow := csvNodeRow{}
+func (c *CSV) BeginRow(edbus *EDBUS) {
+	row := CSVRow{}
+	row.TickCount = int(edbus.Simulation.TickCount())
 
-		nodeRow.Prefix = node.r.Label()
+	for _, node := range edbus.Nodes {
+		nodeRow := CSVNodeRow{}
 
-		nodeRow.TXDividerTicksRemaining = node.smTX.ClockDividerTicksRemaining()
-		txProgramCounter := node.smTX.ProgramCounter()
-		nodeRow.TXInstruction = txProgramStrings[txProgramCounter-node.txProgramOffset]
-		nodeRow.TXDelays = node.smTX.DelaysRemaining()
+		nodeRow.Prefix = node.RP2040.Label()
+
+		nodeRow.TXDividerTicksRemaining = int(node.StateMachineTX.ClockDividerTicksRemaining())
+		txProgramCounter := node.StateMachineTX.ProgramCounter()
+		nodeRow.TXInstruction = edbus.ProgramTXStrings[txProgramCounter-node.ProgramTXOffset]
+		nodeRow.TXDelays = int(node.StateMachineTX.DelaysRemaining())
 		if nodeRow.TXDelays > 0 {
 			nodeRow.TXInstruction = fmt.Sprintf("[%d]", nodeRow.TXDelays)
 		}
-		if node.smTX.Stalled() {
+		if node.StateMachineTX.Stalled() {
 			nodeRow.TXInstruction = ""
 		}
 
-		nodeRow.RXDividerTicksRemaining = node.smRX.ClockDividerTicksRemaining()
-		rxProgramCounter := node.smRX.ProgramCounter()
-		nodeRow.RXInstruction = rxProgramStrings[rxProgramCounter-node.rxProgramOffset]
-		nodeRow.RXDelays = node.smRX.DelaysRemaining()
+		nodeRow.RXDividerTicksRemaining = int(node.StateMachineRX.ClockDividerTicksRemaining())
+		rxProgramCounter := node.StateMachineRX.ProgramCounter()
+		nodeRow.RXInstruction = edbus.ProgramRXStrings[rxProgramCounter-node.ProgramRXOffset]
+		nodeRow.RXDelays = int(node.StateMachineRX.DelaysRemaining())
 		if nodeRow.RXDelays > 0 {
 			nodeRow.RXInstruction = fmt.Sprintf("[%d]", nodeRow.RXDelays)
 		}
-		if node.smRX.Stalled() {
+		if node.StateMachineRX.Stalled() {
 			nodeRow.RXInstruction = ""
 		}
 
-		row.nodes = append(row.nodes, nodeRow)
+		row.NodeRows = append(row.NodeRows, nodeRow)
 	}
-	return row
+
+	c.Rows = append(c.Rows, row)
 }
 
-func endTestCSVRow(setup edbusSetup, row *csvRow) {
-	for i := range row.nodes {
-		node := setup.nodes[i]
+func (c *CSV) EndRow(edbus *EDBUS) {
+	row := c.Rows[len(c.Rows)-1]
+	for i := range row.NodeRows {
+		node := edbus.Nodes[i]
 
-		row.nodes[i].TXEBD = ((node.pio.PinOutputEnables()>>ebdPinNum)&1 == 1)
-		row.nodes[i].TXEBC = ((node.pio.PinOutputEnables()>>ebcPinNum)&1 == 1)
-		row.nodes[i].RXEBD = ((node.pio.PinInputs()>>ebdPinNum)&1 == 1)
-		row.nodes[i].RXEBC = ((node.pio.PinInputs()>>ebcPinNum)&1 == 1)
+		row.NodeRows[i].TXEBD = ((node.PIOBlock.PinOutputEnables()>>EBDPinNumber)&1 == 1)
+		row.NodeRows[i].TXEBC = ((node.PIOBlock.PinOutputEnables()>>EBCPinNumber)&1 == 1)
+		row.NodeRows[i].RXEBD = ((node.PIOBlock.PinInputs()>>EBDPinNumber)&1 == 1)
+		row.NodeRows[i].RXEBC = ((node.PIOBlock.PinInputs()>>EBCPinNumber)&1 == 1)
 	}
+	c.Rows[len(c.Rows)-1] = row
 }
 
-func writeTestCSVRow(t *testing.T, w *csv.Writer, row csvRow) {
-	record := []string{}
-	record = append(record, fmt.Sprintf("%d", row.TickCount))
-	for _, nodeRow := range row.nodes {
-		record = append(record, fmt.Sprintf("%d", nodeRow.TXDividerTicksRemaining))
-		record = append(record, nodeRow.TXInstruction)
-		record = append(record, fmt.Sprintf("%d", nodeRow.TXDelays))
-		record = append(record, fmt.Sprintf("%t", nodeRow.TXEBD))
-		record = append(record, fmt.Sprintf("%t", nodeRow.TXEBC))
-
-		record = append(record, fmt.Sprintf("%t", nodeRow.RXEBD))
-		record = append(record, fmt.Sprintf("%t", nodeRow.RXEBC))
-		record = append(record, fmt.Sprintf("%d", nodeRow.RXDividerTicksRemaining))
-		record = append(record, nodeRow.RXInstruction)
-		record = append(record, fmt.Sprintf("%d", nodeRow.RXDelays))
-	}
-
-	err := w.Write(record)
+func (c *CSV) WriteToFile(filePath string) error {
+	fileWriter, err := os.Create(filePath)
 	if err != nil {
-		t.Fatalf("failed to write csv row: %v", err)
+		return fmt.Errorf("failed to create csv file: %v", err)
 	}
+	w := csv.NewWriter(fileWriter)
+
+	header := []string{"Tick"}
+	nodeColumns := []string{
+		"TX Divider", "TX Instruction", "TX Delays", "TX EBD", "TX EBC",
+		"RX EBD", "RX EBC", "RX Divider", "RX Instruction", "RX Delays",
+	}
+	for _, label := range c.NodeLabels {
+		for _, col := range nodeColumns {
+			header = append(header, label+" "+col)
+		}
+	}
+	w.Write(header)
+
+	for _, row := range c.Rows {
+		record := []string{strconv.Itoa(row.TickCount)}
+		for _, n := range row.NodeRows {
+			record = append(record,
+				strconv.Itoa(n.TXDividerTicksRemaining),
+				n.TXInstruction,
+				strconv.Itoa(n.TXDelays),
+				strconv.FormatBool(n.TXEBD),
+				strconv.FormatBool(n.TXEBC),
+
+				strconv.FormatBool(n.RXEBD),
+				strconv.FormatBool(n.RXEBC),
+				strconv.Itoa(n.RXDividerTicksRemaining),
+				n.RXInstruction,
+				strconv.Itoa(n.RXDelays),
+			)
+		}
+		err := w.Write(record)
+		if err != nil {
+			return fmt.Errorf("failed to write csv row: %v", err)
+		}
+	}
+
+	w.Flush()
+	err = fileWriter.Close()
+	if err != nil {
+		return fmt.Errorf("failed to close csv file: %v", err)
+	}
+
+	return nil
 }
