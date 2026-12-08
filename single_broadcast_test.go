@@ -39,14 +39,15 @@ func TestSingleBroadcast(t0 *testing.T) {
 			}
 
 			rxBuffers := make([][]uint32, len(edbus.Nodes))
-			for range divisor * 2900 {
+			// Assume that the message will be sent and received within 3000 divided ticks.
+			for range divisor * 3000 {
 				err := edbus.Tick()
 				if err != nil {
 					t2.Fatalf("error performing tick: %v", err)
 				}
 
 				err = edbus.CheckTXIRQs(func(node *EDBUSNode) error {
-					t2.Logf("node [%s] raised an error IRQ at cycle %d", node.RP2040.Label(), edbus.Simulation.TickCount())
+					t2.Errorf("error: node [%s] raised an error IRQ at cycle %d", node.RP2040.Label(), edbus.Simulation.TickCount())
 					return nil
 				}, func(node *EDBUSNode) error {
 					t2.Logf("node [%s] raised a done IRQ at cycle %d", node.RP2040.Label(), edbus.Simulation.TickCount())
@@ -62,6 +63,7 @@ func TestSingleBroadcast(t0 *testing.T) {
 				}
 			}
 
+			// Check that all nodes received the message correctly.
 			for i, node := range edbus.Nodes {
 				if !slices.Equal(rxBuffers[i], testMessage[:]) {
 					t2.Errorf("error: node [%s] received incorrect data, expected %08X, got %08X", node.RP2040.Label(), testMessage, rxBuffers[i])
