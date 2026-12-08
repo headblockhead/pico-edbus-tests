@@ -7,16 +7,21 @@ import (
 	"git.edwardh.dev/pio/instr"
 )
 
-func TestSingleTransmitReceive(t0 *testing.T) {
+func TestSingleBroadcast(t0 *testing.T) {
+	// Run the echo test using many clock divisor values.
 	testForEachClockDivisor(t0, func(t1 *testing.T, divisor uint) {
+		// For each clock divisor value, try running the test with the RX state machine offset from the TX state machine.
 		testForEachTickOffset(t1, divisor, func(t2 *testing.T, rxTickOffset uint) {
-			edbus, err := NewEDBUS(t2, divisor, 1)
+			// Create a new EDBUS setup with 3 nodes.
+			edbus, err := NewEDBUS(t2, divisor, 3)
 			if err != nil {
 				t2.Fatalf("failed to create EDBUS: %v", err)
 			}
 
 			for _, node := range edbus.Nodes {
+				// For every node, tick the RX state machine's clock divider forward by the rxTickOffset value.
 				for range rxTickOffset {
+					// Execute 'nop' instructions so that the extra ticks don't affect the actual program.
 					node.StateMachineRX.ForceInstruction(instr.EncodeNOP())
 					err := node.StateMachineRX.Tick()
 					if err != nil {
@@ -25,6 +30,7 @@ func TestSingleTransmitReceive(t0 *testing.T) {
 				}
 			}
 
+			// Send out a test message on the 0th node.
 			nodeA := edbus.Nodes[0]
 			testMessage := [8]uint32{0x00000000, 0xFFFFFFFF, 0x00FFAAAA, 0xDEADBEEF, 0xEDB05501, 0x12345678, 0xCAFECAFE, 0xABCDEF99}
 			err = nodeA.TransmitMessage(testMessage)
@@ -33,7 +39,6 @@ func TestSingleTransmitReceive(t0 *testing.T) {
 			}
 
 			rxBuffers := make([][]uint32, len(edbus.Nodes))
-
 			for range divisor * 2900 {
 				err := edbus.Tick()
 				if err != nil {
