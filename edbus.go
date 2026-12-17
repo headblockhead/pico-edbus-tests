@@ -450,7 +450,7 @@ func (node *EDBUSNode) CheckTXIRQs(onError func() error, onDone func() error) er
 	return nil
 }
 
-func (node *EDBUSNode) TransmitMessage(message [8]uint32) error {
+func (node *EDBUSNode) WriteTXMessage(message [8]uint32) error {
 	for i, word := range message {
 		err := node.StateMachineTX.FIFOTXWriter().Write(word)
 		if err != nil {

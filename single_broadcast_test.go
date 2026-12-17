@@ -7,66 +7,81 @@ import (
 	"git.edwardh.dev/pio/instr"
 )
 
+// TestSingleBroadcast checks that a single message transmission is receieved correctly by other nodes.
+// In this test, the 0th node 'A' transmits a message.
+// The test is passed if all nodes in the bus (including 'A') receive the message correctly.
 func TestSingleBroadcast(t0 *testing.T) {
-	// Run the echo test using many clock divisor values.
-	testForEachClockDivisor(t0, func(t1 *testing.T, divisor uint) {
-		// For each clock divisor value, try running the test with the RX state machine offset from the TX state machine.
-		testForEachTickOffset(t1, divisor, func(t2 *testing.T, rxTickOffset uint) {
-			// Create a new EDBUS setup with 3 nodes.
-			edbus, err := NewEDBUS(t2, divisor, 3)
+	// Run this test for each supported clock divisor value.
+	testForEachClockDivisor(t0, "clockDivisor=%d", func(t1 *testing.T, divisor uint) {
+		// Run this test with the clock divisor of the receiving nodes offset by all possible number of ticks from the transmitting node.
+		testForEachTickOffset(t1, "tickOffset=%d", divisor, func(t2 *testing.T, tickOffset uint) {
+			t := t2
+
+			// Create a new EDBUS setup with 2 nodes.
+			edbus, err := NewEDBUS(t, divisor, 2)
 			if err != nil {
-				t2.Fatalf("failed to create EDBUS: %v", err)
+				t.Fatalf("failed to create EDBUS: %v", err)
 			}
 
-			for _, node := range edbus.Nodes {
-				// For every node, tick the RX state machine's clock divider forward by the rxTickOffset value.
-				for range rxTickOffset {
-					// Execute 'nop' instructions so that the extra ticks don't affect the actual program.
-					node.StateMachineRX.ForceInstruction(instr.EncodeNOP())
-					err := node.StateMachineRX.Tick()
+			for i, node := range edbus.Nodes {
+				// Don't offset node A's clock divider.
+				if i == 0 {
+					continue
+				}
+				// Tick the TX and RX state machine clock dividers forward by the tickOffset value.
+				for range tickOffset {
+					// Execute 'nop' instructions so that the extra ticks don't affect the main program.
+					node.StateMachineTX.ForceInstruction(instr.EncodeNOP())
+					err := node.StateMachineTX.Tick()
 					if err != nil {
-						t2.Fatalf("error ticking RX state machine for node [%s]: %v", node.RP2040.Label(), err)
+						t.Fatalf("error ticking TX state machine for node [%s]: %v", node.RP2040.Label(), err)
+					}
+					node.StateMachineRX.ForceInstruction(instr.EncodeNOP())
+					err = node.StateMachineRX.Tick()
+					if err != nil {
+						t.Fatalf("error ticking RX state machine for node [%s]: %v", node.RP2040.Label(), err)
 					}
 				}
 			}
 
-			// Send out a test message on the 0th node.
 			nodeA := edbus.Nodes[0]
 			testMessage := [8]uint32{0x00000000, 0xFFFFFFFF, 0x00FFAAAA, 0xDEADBEEF, 0xEDB05501, 0x12345678, 0xCAFECAFE, 0xABCDEF99}
-			err = nodeA.TransmitMessage(testMessage)
+			// Copy testMessage to nodeA's outbound TX buffer.
+			err = nodeA.WriteTXMessage(testMessage)
 			if err != nil {
-				t2.Fatalf("error transmitting message from node [%s]: %v", nodeA.RP2040.Label(), err)
+				t.Fatalf("error writing message to node [%s]: %v", nodeA.RP2040.Label(), err)
 			}
 
 			rxBuffers := make([][]uint32, len(edbus.Nodes))
 			// Assume that the message will be sent and received within 3000 divided ticks.
 			for range divisor * 3000 {
+				// Tick the simulation one CPU cycle forward.
 				err := edbus.Tick()
 				if err != nil {
-					t2.Fatalf("error performing tick: %v", err)
+					t.Fatalf("error performing tick: %v", err)
 				}
 
 				err = edbus.CheckTXIRQs(func(node *EDBUSNode) error {
-					t2.Errorf("error: node [%s] raised an error IRQ at cycle %d", node.RP2040.Label(), edbus.Simulation.TickCount())
+					t.Errorf("error: node [%s] raised an unexpected error IRQ at cycle %d", node.RP2040.Label(), edbus.Simulation.TickCount())
 					return nil
 				}, func(node *EDBUSNode) error {
-					t2.Logf("node [%s] raised a done IRQ at cycle %d", node.RP2040.Label(), edbus.Simulation.TickCount())
+					t.Logf("node [%s] raised a done IRQ at cycle %d", node.RP2040.Label(), edbus.Simulation.TickCount())
 					return nil
 				})
 				if err != nil {
-					t2.Fatalf("error checking IRQs: %v", err)
+					t.Fatalf("error checking IRQs: %v", err)
 				}
 
 				err = edbus.ReadRXFIFOs(rxBuffers)
 				if err != nil {
-					t2.Fatalf("error reading RX FIFOs: %v", err)
+					t.Fatalf("error reading RX FIFOs: %v", err)
 				}
 			}
 
 			// Check that all nodes received the message correctly.
 			for i, node := range edbus.Nodes {
 				if !slices.Equal(rxBuffers[i], testMessage[:]) {
-					t2.Errorf("error: node [%s] received incorrect data, expected %08X, got %08X", node.RP2040.Label(), testMessage, rxBuffers[i])
+					t.Errorf("error: node [%s] received incorrect data, expected %08X, got %08X", node.RP2040.Label(), testMessage, rxBuffers[i])
 				}
 			}
 		})
