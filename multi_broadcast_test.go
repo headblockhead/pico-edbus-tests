@@ -25,8 +25,11 @@ func TestMultipleBroadcast(t0 *testing.T) {
 		testForEachTickOffset(t1, "tickOffset=%d", divisor, func(t2 *testing.T, tickOffset uint) {
 			t := t2
 
+			// Assume that the message will be sent and received within 3000 divided ticks.
+			ticksToSimulate := divisor * 3000
+
 			// Create a new EDBUS setup with 2 nodes.
-			edbus, err := NewEDBUS(t, divisor, 2)
+			edbus, err := NewEDBUS(t, divisor, 2, ticksToSimulate)
 			if err != nil {
 				t.Fatalf("failed to create EDBUS: %v", err)
 			}
@@ -61,8 +64,7 @@ func TestMultipleBroadcast(t0 *testing.T) {
 			}
 
 			rxBuffers := make([][]uint32, len(edbus.Nodes))
-			// Assume that the message will be sent and received within 3000 divided ticks.
-			for range divisor * 3000 {
+			for range ticksToSimulate {
 				// Tick the simulation one CPU cycle forward.
 				err := edbus.Tick()
 				if err != nil {

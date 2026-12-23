@@ -33,10 +33,14 @@ type CSVNodeRow struct {
 	RXDelays                int
 }
 
-func NewCSV(edbus *EDBUS) *CSV {
+func NewCSV(edbus *EDBUS, prepareRows uint) *CSV {
 	c := &CSV{}
 	for _, node := range edbus.Nodes {
 		c.NodeLabels = append(c.NodeLabels, node.RP2040.Label())
+	}
+	c.Rows = make([]CSVRow, 0, prepareRows)
+	for _, row := range c.Rows {
+		row.NodeRows = make([]CSVNodeRow, 0, len(edbus.Nodes))
 	}
 	return c
 }
@@ -55,7 +59,7 @@ func (c *CSV) BeginRow(edbus *EDBUS) {
 		nodeRow.TXInstruction = edbus.ProgramTXStrings[txProgramCounter-node.ProgramTXOffset]
 		nodeRow.TXDelays = int(node.StateMachineTX.DelaysRemaining())
 		if nodeRow.TXDelays > 0 {
-			nodeRow.TXInstruction = fmt.Sprintf("[%d]", nodeRow.TXDelays)
+			nodeRow.TXInstruction = "[" + strconv.Itoa(nodeRow.TXDelays) + "]"
 		}
 		if node.StateMachineTX.Stalled() {
 			nodeRow.TXInstruction = ""
@@ -66,7 +70,7 @@ func (c *CSV) BeginRow(edbus *EDBUS) {
 		nodeRow.RXInstruction = edbus.ProgramRXStrings[rxProgramCounter-node.ProgramRXOffset]
 		nodeRow.RXDelays = int(node.StateMachineRX.DelaysRemaining())
 		if nodeRow.RXDelays > 0 {
-			nodeRow.RXInstruction = fmt.Sprintf("[%d]", nodeRow.RXDelays)
+			nodeRow.RXInstruction = "[" + strconv.Itoa(nodeRow.RXDelays) + "]"
 		}
 		if node.StateMachineRX.Stalled() {
 			nodeRow.RXInstruction = ""

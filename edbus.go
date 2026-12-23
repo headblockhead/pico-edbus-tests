@@ -275,7 +275,7 @@ func uintToNodeLabel(i uint) string {
 	return uintToNodeLabel(i/26-1) + c
 }
 
-func NewEDBUS(t *testing.T, clockDivisor uint, nodeCount uint) (*EDBUS, error) {
+func NewEDBUS(t *testing.T, clockDivisor uint, nodeCount uint, prepareTicks uint) (*EDBUS, error) {
 	edbus := &EDBUS{}
 	edbus.Simulation = simulation.New()
 
@@ -323,7 +323,7 @@ func NewEDBUS(t *testing.T, clockDivisor uint, nodeCount uint) (*EDBUS, error) {
 		edbus.Nodes = append(edbus.Nodes, node)
 	}
 
-	edbus.CSV = NewCSV(edbus)
+	edbus.CSV = NewCSV(edbus, prepareTicks)
 	edbus.ProgramTXStrings, err = ProgramTX.Strings(2, false)
 	if err != nil {
 		return nil, err
