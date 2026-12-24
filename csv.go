@@ -9,6 +9,7 @@ import (
 
 type CSV struct {
 	Rows       []CSVRow
+	RowIndex   uint
 	NodeLabels []string
 }
 
@@ -33,24 +34,24 @@ type CSVNodeRow struct {
 	RXDelays                int
 }
 
-func NewCSV(edbus *EDBUS, prepareRows uint) *CSV {
+func NewCSV(edbus *EDBUS, maximumRows uint) *CSV {
 	c := &CSV{}
 	for _, node := range edbus.Nodes {
 		c.NodeLabels = append(c.NodeLabels, node.RP2040.Label())
 	}
-	c.Rows = make([]CSVRow, 0, prepareRows)
-	for _, row := range c.Rows {
-		row.NodeRows = make([]CSVNodeRow, 0, len(edbus.Nodes))
+	c.Rows = make([]CSVRow, maximumRows)
+	for i := range c.Rows {
+		c.Rows[i].NodeRows = make([]CSVNodeRow, len(edbus.Nodes))
 	}
 	return c
 }
 
 func (c *CSV) BeginRow(edbus *EDBUS) {
-	row := CSVRow{}
+	row := &c.Rows[c.RowIndex]
 	row.TickCount = int(edbus.Simulation.TickCount())
 
-	for _, node := range edbus.Nodes {
-		nodeRow := CSVNodeRow{}
+	for i, node := range edbus.Nodes {
+		nodeRow := &row.NodeRows[i]
 
 		nodeRow.Prefix = node.RP2040.Label()
 
@@ -58,9 +59,6 @@ func (c *CSV) BeginRow(edbus *EDBUS) {
 		txProgramCounter := node.StateMachineTX.ProgramCounter()
 		nodeRow.TXInstruction = edbus.ProgramTXStrings[txProgramCounter-node.ProgramTXOffset]
 		nodeRow.TXDelays = int(node.StateMachineTX.DelaysRemaining())
-		if nodeRow.TXDelays > 0 {
-			nodeRow.TXInstruction = "[" + strconv.Itoa(nodeRow.TXDelays) + "]"
-		}
 		if node.StateMachineTX.Stalled() {
 			nodeRow.TXInstruction = ""
 		}
@@ -69,17 +67,12 @@ func (c *CSV) BeginRow(edbus *EDBUS) {
 		rxProgramCounter := node.StateMachineRX.ProgramCounter()
 		nodeRow.RXInstruction = edbus.ProgramRXStrings[rxProgramCounter-node.ProgramRXOffset]
 		nodeRow.RXDelays = int(node.StateMachineRX.DelaysRemaining())
-		if nodeRow.RXDelays > 0 {
-			nodeRow.RXInstruction = "[" + strconv.Itoa(nodeRow.RXDelays) + "]"
-		}
 		if node.StateMachineRX.Stalled() {
 			nodeRow.RXInstruction = ""
 		}
-
-		row.NodeRows = append(row.NodeRows, nodeRow)
 	}
 
-	c.Rows = append(c.Rows, row)
+	c.RowIndex++
 }
 
 func (c *CSV) EndRow(edbus *EDBUS) {
@@ -117,6 +110,12 @@ func (c *CSV) WriteToFile(filePath string) error {
 	for _, row := range c.Rows {
 		record := []string{strconv.Itoa(row.TickCount)}
 		for _, n := range row.NodeRows {
+			if n.TXDelays > 0 {
+				n.TXInstruction = "[" + strconv.Itoa(n.TXDelays) + "]"
+			}
+			if n.RXDelays > 0 {
+				n.RXInstruction = "[" + strconv.Itoa(n.RXDelays) + "]"
+			}
 			record = append(record,
 				strconv.Itoa(n.TXDividerTicksRemaining),
 				n.TXInstruction,
