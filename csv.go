@@ -7,88 +7,88 @@ import (
 	"strconv"
 )
 
-type CSV struct {
-	Rows       []CSVRow
-	RowIndex   uint
-	NodeLabels []string
+type edbusCSV struct {
+	rows       []edbusCSVRow
+	rowIndex   uint
+	nodeLabels []string
 }
 
-type CSVRow struct {
-	TickCount int
-	NodeRows  []CSVNodeRow
+type edbusCSVRow struct {
+	tickCount int
+	nodeRows  []edbusCSVNodeRow
 }
 
-type CSVNodeRow struct {
-	Prefix string
+type edbusCSVNodeRow struct {
+	prefix string
 
-	TXDividerTicksRemaining int
-	TXInstruction           string
-	TXDelays                int
-	TXEBD                   bool
-	TXEBC                   bool
+	txDividerTicksRemaining int
+	txInstruction           string
+	txDelays                int
+	txEBD                   bool
+	txEBC                   bool
 
-	RXEBD                   bool
-	RXEBC                   bool
-	RXDividerTicksRemaining int
-	RXInstruction           string
-	RXDelays                int
+	rxEBD                    bool
+	rxEBC                    bool
+	rxDividerTicksRemaininge int
+	rxInstruction            string
+	rxDelays                 int
 }
 
-func NewCSV(edbus *EDBUS, maximumRows uint) *CSV {
-	c := &CSV{}
-	for _, node := range edbus.Nodes {
-		c.NodeLabels = append(c.NodeLabels, node.RP2040.Label())
+func newCSV(edbus *edbus, maximumRows uint) *edbusCSV {
+	c := &edbusCSV{}
+	for _, node := range edbus.nodes {
+		c.nodeLabels = append(c.nodeLabels, node.rp2040.Label())
 	}
-	c.Rows = make([]CSVRow, maximumRows)
-	for i := range c.Rows {
-		c.Rows[i].NodeRows = make([]CSVNodeRow, len(edbus.Nodes))
+	c.rows = make([]edbusCSVRow, maximumRows)
+	for i := range c.rows {
+		c.rows[i].nodeRows = make([]edbusCSVNodeRow, len(edbus.nodes))
 	}
 	return c
 }
 
-func (c *CSV) BeginRow(edbus *EDBUS) {
-	row := &c.Rows[c.RowIndex]
-	row.TickCount = int(edbus.Simulation.TickCount())
+func (c *edbusCSV) beginRow(edbus *edbus) {
+	row := &c.rows[c.rowIndex]
+	row.tickCount = int(edbus.simulation.TickCount())
 
-	for i, node := range edbus.Nodes {
-		nodeRow := &row.NodeRows[i]
+	for i, node := range edbus.nodes {
+		nodeRow := &row.nodeRows[i]
 
-		nodeRow.Prefix = node.RP2040.Label()
+		nodeRow.prefix = node.rp2040.Label()
 
-		nodeRow.TXDividerTicksRemaining = int(node.StateMachineTX.ClockDividerTicksRemaining())
-		txProgramCounter := node.StateMachineTX.ProgramCounter()
-		nodeRow.TXInstruction = edbus.ProgramTXStrings[txProgramCounter-node.ProgramTXOffset]
-		nodeRow.TXDelays = int(node.StateMachineTX.DelaysRemaining())
-		if node.StateMachineTX.Stalled() {
-			nodeRow.TXInstruction = ""
+		nodeRow.txDividerTicksRemaining = int(node.stateMachineTX.ClockDividerTicksRemaining())
+		txProgramCounter := node.stateMachineTX.ProgramCounter()
+		nodeRow.txInstruction = edbus.programTXStrings[txProgramCounter-node.programTXOffset]
+		nodeRow.txDelays = int(node.stateMachineTX.DelaysRemaining())
+		if node.stateMachineTX.Stalled() {
+			nodeRow.txInstruction = ""
 		}
 
-		nodeRow.RXDividerTicksRemaining = int(node.StateMachineRX.ClockDividerTicksRemaining())
-		rxProgramCounter := node.StateMachineRX.ProgramCounter()
-		nodeRow.RXInstruction = edbus.ProgramRXStrings[rxProgramCounter-node.ProgramRXOffset]
-		nodeRow.RXDelays = int(node.StateMachineRX.DelaysRemaining())
-		if node.StateMachineRX.Stalled() {
-			nodeRow.RXInstruction = ""
+		nodeRow.rxDividerTicksRemaininge = int(node.stateMachineRX.ClockDividerTicksRemaining())
+		rxProgramCounter := node.stateMachineRX.ProgramCounter()
+		nodeRow.rxInstruction = edbus.programRXStrings[rxProgramCounter-node.programRXOffset]
+		nodeRow.rxDelays = int(node.stateMachineRX.DelaysRemaining())
+		if node.stateMachineRX.Stalled() {
+			nodeRow.rxInstruction = ""
 		}
 	}
 
-	c.RowIndex++
+	c.rowIndex++
 }
 
-func (c *CSV) EndRow(edbus *EDBUS) {
-	row := c.Rows[len(c.Rows)-1]
-	for i := range row.NodeRows {
-		node := edbus.Nodes[i]
+func (c *edbusCSV) endRow(edbus *edbus) {
+	row := c.rows[len(c.rows)-1]
+	for i := range row.nodeRows {
+		node := edbus.nodes[i]
 
-		row.NodeRows[i].TXEBD = ((node.PIOBlock.PinOutputEnables()>>EBDPinNumber)&1 == 1)
-		row.NodeRows[i].TXEBC = ((node.PIOBlock.PinOutputEnables()>>EBCPinNumber)&1 == 1)
-		row.NodeRows[i].RXEBD = ((node.PIOBlock.PinInputs()>>EBDPinNumber)&1 == 1)
-		row.NodeRows[i].RXEBC = ((node.PIOBlock.PinInputs()>>EBCPinNumber)&1 == 1)
+		row.nodeRows[i].txEBD = ((node.pioBlock.PinOutputEnables()>>ebdPinNumber)&1 == 1)
+		row.nodeRows[i].txEBC = ((node.pioBlock.PinOutputEnables()>>ebcPinNumber)&1 == 1)
+		row.nodeRows[i].rxEBD = ((node.pioBlock.PinInputs()>>ebdPinNumber)&1 == 1)
+		row.nodeRows[i].rxEBC = ((node.pioBlock.PinInputs()>>ebcPinNumber)&1 == 1)
 	}
-	c.Rows[len(c.Rows)-1] = row
+	c.rows[len(c.rows)-1] = row
 }
 
-func (c *CSV) WriteToFile(filePath string) error {
+func (c *edbusCSV) writeToFile(filePath string) error {
 	fileWriter, err := os.Create(filePath)
 	if err != nil {
 		return fmt.Errorf("failed to create csv file: %v", err)
@@ -100,34 +100,34 @@ func (c *CSV) WriteToFile(filePath string) error {
 		"TX Divider", "TX Instruction", "TX Delays", "TX EBD", "TX EBC",
 		"RX EBD", "RX EBC", "RX Divider", "RX Instruction", "RX Delays",
 	}
-	for _, label := range c.NodeLabels {
+	for _, label := range c.nodeLabels {
 		for _, col := range nodeColumns {
 			header = append(header, label+" "+col)
 		}
 	}
 	w.Write(header)
 
-	for _, row := range c.Rows {
-		record := []string{strconv.Itoa(row.TickCount)}
-		for _, n := range row.NodeRows {
-			if n.TXDelays > 0 {
-				n.TXInstruction = "[" + strconv.Itoa(n.TXDelays) + "]"
+	for _, row := range c.rows {
+		record := []string{strconv.Itoa(row.tickCount)}
+		for _, n := range row.nodeRows {
+			if n.txDelays > 0 {
+				n.txInstruction = "[" + strconv.Itoa(n.txDelays) + "]"
 			}
-			if n.RXDelays > 0 {
-				n.RXInstruction = "[" + strconv.Itoa(n.RXDelays) + "]"
+			if n.rxDelays > 0 {
+				n.rxInstruction = "[" + strconv.Itoa(n.rxDelays) + "]"
 			}
 			record = append(record,
-				strconv.Itoa(n.TXDividerTicksRemaining),
-				n.TXInstruction,
-				strconv.Itoa(n.TXDelays),
-				strconv.FormatBool(n.TXEBD),
-				strconv.FormatBool(n.TXEBC),
+				strconv.Itoa(n.txDividerTicksRemaining),
+				n.txInstruction,
+				strconv.Itoa(n.txDelays),
+				strconv.FormatBool(n.txEBD),
+				strconv.FormatBool(n.txEBC),
 
-				strconv.FormatBool(n.RXEBD),
-				strconv.FormatBool(n.RXEBC),
-				strconv.Itoa(n.RXDividerTicksRemaining),
-				n.RXInstruction,
-				strconv.Itoa(n.RXDelays),
+				strconv.FormatBool(n.rxEBD),
+				strconv.FormatBool(n.rxEBC),
+				strconv.Itoa(n.rxDividerTicksRemaininge),
+				n.rxInstruction,
+				strconv.Itoa(n.rxDelays),
 			)
 		}
 		err := w.Write(record)
