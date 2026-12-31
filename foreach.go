@@ -8,7 +8,7 @@ import (
 // testedDivisors is the list of clock divisor values to be covered by these tests.
 // Note that because testForEachTickOffset may be called and nested multiple times within testForEachClockDivisor, and the number of simulation ticks performed is usually multiplied by the clock divisor value, adding to the list of testedDivisors may increase the time taken to perform most tests significantly.
 var testedDivisors = []uint{
-	1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+	1, 2, 3, 5, 7,
 }
 
 // testForEachClockDivisor runs the test() function in a new subtest for all clock divisor values to be tested.

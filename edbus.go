@@ -146,12 +146,24 @@ func programTXInit(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
 		return offset, err
 	}
 
-	ebdG.SetFunction(gpioFunction)
-	ebdG.SetOutputEnableOverride(gpio.OverrideInvert)
+	err = ebdG.SetFunction(gpioFunction)
+	if err != nil {
+		return offset, err
+	}
+	err = ebdG.SetOutputEnableOverride(gpio.OverrideInvert)
+	if err != nil {
+		return offset, err
+	}
 	ebdP.SetPullDown(false)
 	ebdP.SetPullUp(true)
-	ebcG.SetFunction(gpioFunction)
-	ebcG.SetOutputEnableOverride(gpio.OverrideInvert)
+	err = ebcG.SetFunction(gpioFunction)
+	if err != nil {
+		return offset, err
+	}
+	err = ebcG.SetOutputEnableOverride(gpio.OverrideInvert)
+	if err != nil {
+		return offset, err
+	}
 	ebcP.SetPullDown(false)
 	ebcP.SetPullUp(true)
 
@@ -427,30 +439,41 @@ func newEDBUSNode(label string, clockDivisor uint) (*edbusNode, error) {
 		return nil, err
 	}
 
+	err = node.rp2040.Tick()
+	if err != nil {
+		return nil, err
+	}
+
 	return node, nil
 }
 
 func (node *edbusNode) checkTXIRQs(onError func() error, onDone func() error) error {
 	if (node.pioBlock.IRQs()>>errorIRQNumber)&1 == 1 {
-		onErrorIRQ(node.stateMachineTX)
-		err := node.pioBlock.SetIRQ(errorIRQNumber, false)
+		err := onErrorIRQ(node.stateMachineTX)
+		if err != nil {
+			return fmt.Errorf("error handling node [%s]'s error IRQ: %w", node.rp2040.Label(), err)
+		}
+		err = node.pioBlock.SetIRQ(errorIRQNumber, false)
 		if err != nil {
 			return fmt.Errorf("error clearing node [%s]'s error IRQ: %w", node.rp2040.Label(), err)
 		}
 		err = onError()
 		if err != nil {
-			return fmt.Errorf("error handling node [%s]'s error IRQ: %w", node.rp2040.Label(), err)
+			return fmt.Errorf("error running node [%s]'s onError function: %w", node.rp2040.Label(), err)
 		}
 	}
 	if (node.pioBlock.IRQs()>>uint8(doneIRQNumber))&1 == 1 {
-		onDoneIRQ(node.stateMachineTX)
-		err := node.pioBlock.SetIRQ(doneIRQNumber, false)
+		err := onDoneIRQ(node.stateMachineTX)
+		if err != nil {
+			return fmt.Errorf("error handling node [%s]'s done IRQ: %w", node.rp2040.Label(), err)
+		}
+		err = node.pioBlock.SetIRQ(doneIRQNumber, false)
 		if err != nil {
 			return fmt.Errorf("error clearing node [%s]'s done IRQ: %w", node.rp2040.Label(), err)
 		}
 		err = onDone()
 		if err != nil {
-			return fmt.Errorf("error handling node [%s]'s done IRQ: %w", node.rp2040.Label(), err)
+			return fmt.Errorf("error running node [%s]'s onDone function: %w", node.rp2040.Label(), err)
 		}
 	}
 	return nil

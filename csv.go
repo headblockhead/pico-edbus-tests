@@ -105,7 +105,10 @@ func (c *edbusCSV) writeToFile(filePath string) error {
 			header = append(header, label+" "+col)
 		}
 	}
-	w.Write(header)
+	err = w.Write(header)
+	if err != nil {
+		return fmt.Errorf("failed to write csv header: %v", err)
+	}
 
 	for _, row := range c.rows {
 		record := []string{strconv.Itoa(row.tickCount)}
