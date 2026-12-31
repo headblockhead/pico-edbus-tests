@@ -168,19 +168,22 @@ func programTXInit(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
 	if err != nil {
 		return offset, err
 	}
-	sm.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
+	err = sm.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
+	if err != nil {
+		return offset, err
+	}
 	sm.SetEnabled(true)
 
 	return offset, nil
 }
 
-func onErrorIRQ(stateMachineRX *statemachine.StateMachine) {
+func onErrorIRQ(stateMachineRX *statemachine.StateMachine) error {
 	stateMachineRX.ClearFIFOs()
-	stateMachineRX.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
+	return stateMachineRX.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
 }
 
-func onDoneIRQ(stateMachineTX *statemachine.StateMachine) {
-	stateMachineTX.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
+func onDoneIRQ(stateMachineTX *statemachine.StateMachine) error {
+	return stateMachineTX.ForceInstruction(instr.NewSet(instr.SetDestinationX, 7).Encode() | instr.NewSideset(0b11).Encode(2, false))
 }
 
 var programRX = memory.NewProgram([]uint16{
@@ -466,12 +469,18 @@ func (node *edbusNode) writeTXMessage(message [8]uint32) error {
 func (node *edbusNode) offsetTicks(offset uint) error {
 	for range offset {
 		// Execute 'nop' instructions so that the extra ticks don't affect the main program.
-		node.stateMachineTX.ForceInstruction(instr.EncodeNOP())
-		err := node.stateMachineTX.Tick()
+		err := node.stateMachineTX.ForceInstruction(instr.EncodeNOP())
+		if err != nil {
+			return fmt.Errorf("error forcing instruction on TX state machine for node [%s]: %v", node.rp2040.Label(), err)
+		}
+		err = node.stateMachineTX.Tick()
 		if err != nil {
 			return fmt.Errorf("error ticking TX state machine for node [%s]: %v", node.rp2040.Label(), err)
 		}
-		node.stateMachineRX.ForceInstruction(instr.EncodeNOP())
+		err = node.stateMachineRX.ForceInstruction(instr.EncodeNOP())
+		if err != nil {
+			return fmt.Errorf("error forcing instruction on RX state machine for node [%s]: %v", node.rp2040.Label(), err)
+		}
 		err = node.stateMachineRX.Tick()
 		if err != nil {
 			return fmt.Errorf("error ticking RX state machine for node [%s]: %v", node.rp2040.Label(), err)
