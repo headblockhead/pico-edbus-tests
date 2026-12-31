@@ -52,10 +52,10 @@ func TestMultipleBroadcast(t0 *testing.T) {
 					t.Fatalf("error performing tick: %v", err)
 				}
 
-				err = edbus.checkTXIRQs(func(node *edbusNode) error {
+				err = edbus.checkTXIRQs(func(_ int, node *edbusNode) error {
 					t.Errorf("error: node [%s] raised an unexpected error IRQ at cycle %d", node.rp2040.Label(), edbus.simulation.TickCount())
 					return nil
-				}, func(node *edbusNode) error {
+				}, func(_ int, node *edbusNode) error {
 					t.Logf("node [%s] raised a done IRQ at cycle %d", node.rp2040.Label(), edbus.simulation.TickCount())
 					if testMessageIndex >= len(testMessages) {
 						return nil

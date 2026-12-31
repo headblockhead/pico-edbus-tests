@@ -357,12 +357,12 @@ func (edbus *edbus) tick() error {
 	return nil
 }
 
-func (edbus *edbus) checkTXIRQs(onError func(node *edbusNode) error, onDone func(node *edbusNode) error) error {
-	for _, node := range edbus.nodes {
+func (edbus *edbus) checkTXIRQs(onError func(i int, node *edbusNode) error, onDone func(i int, node *edbusNode) error) error {
+	for i, node := range edbus.nodes {
 		err := node.checkTXIRQs(func() error {
-			return onError(node)
+			return onError(i, node)
 		}, func() error {
-			return onDone(node)
+			return onDone(i, node)
 		})
 		if err != nil {
 			return err

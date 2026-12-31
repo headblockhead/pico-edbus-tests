@@ -69,11 +69,21 @@ func TestManyBroadcastReply(t0 *testing.T) {
 						t.Fatalf("error performing tick: %v", err)
 					}
 
-					err = edbus.checkTXIRQs(func(node *edbusNode) error {
+					err = edbus.checkTXIRQs(func(_ int, node *edbusNode) error {
 						t.Errorf("error: node [%s] raised an unexpected error IRQ at cycle %d", node.rp2040.Label(), edbus.simulation.TickCount())
 						return nil
-					}, func(node *edbusNode) error {
+					}, func(i int, node *edbusNode) error {
 						t.Logf("node [%s] raised a done IRQ at cycle %d", node.rp2040.Label(), edbus.simulation.TickCount())
+						testNodeIndex := (testMessageIndex) / 3
+						if i == testNodeIndex {
+							// Copy the next testMessage to this nodes's outbound TX buffer.
+							err = node.writeTXMessage(testMessages[testMessageIndex])
+							if err != nil {
+								t.Fatalf("error writing testMessage[%d] to node [%s]: %v", testMessageIndex, node.rp2040.Label(), err)
+							}
+							t.Logf("node [%s] wrote message %08X to its TX FIFO", node.rp2040.Label(), testMessages[testMessageIndex])
+							testMessageIndex++
+						}
 						return nil
 					})
 					if err != nil {
@@ -89,24 +99,20 @@ func TestManyBroadcastReply(t0 *testing.T) {
 							t.Logf("node [%s] received word 0x%08X at cycle %d", node.rp2040.Label(), *data[i], edbus.simulation.TickCount())
 							rxBuffers[i] = append(rxBuffers[i], *data[i])
 
-							// Don't copy the next message if this word is not the last word of the previous message.
-							if len(rxBuffers[i])%8 != 0 {
-								continue
-							}
+							// Don't copy the next message if:
+							// - this word is not the last word of the previous message, or
+							// - this word is not the last message of the previous node, or
+							// - if this node is not the one that should next transmit.
 							testNodeIndex := (testMessageIndex) / 3
-							if testNodeIndex >= len(edbus.nodes) {
-								t.Fatalf("error: testMessageIndex %d is out of range for nodes", testMessageIndex)
-							}
-							// Don't copy the next message if this node is not the one that should next transmit.
-							if i != testNodeIndex {
+							if len(rxBuffers[i])%8 != 0 || len(rxBuffers[i])%3 != 0 || i != testNodeIndex {
 								continue
 							}
-							// Copy the next testMessage to this nodes's outbound TX buffer.
+							// Otherwise, copy the next testMessage to this nodes's outbound TX buffer.
 							err = node.writeTXMessage(testMessages[testMessageIndex])
 							if err != nil {
-								t.Fatalf("error writing testMessage[%d] to node [%s]: %v", testMessageIndex, nodeA.rp2040.Label(), err)
+								t.Fatalf("error writing testMessage[%d] to node [%s]: %v", testMessageIndex, node.rp2040.Label(), err)
 							}
-							t.Logf("node [%s] wrote message %08X to its TX FIFO", nodeA.rp2040.Label(), testMessages[testMessageIndex])
+							t.Logf("node [%s] wrote message %08X to its TX FIFO", node.rp2040.Label(), testMessages[testMessageIndex])
 							testMessageIndex++
 						}
 					}
