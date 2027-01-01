@@ -8,7 +8,7 @@ import (
 // TestManyBroadcastBusy checks that multiple message transmissions from many nodes are receieved correctly by all nodes.
 // In this test, the bus has 3 nodes ('A', 'B', and 'C') attached to it.
 // Each node (starting with node 'A') sends 1 message.
-// The next node will attempt to start sending its message whilst the previous node is still sending its message.
+// The next node will attempt to start sending its message whilst the previous node is still roughly halfway through sending its message.
 // This tests the TX program's ability to coordinate with the RX program in order to avoid transmitting while the bus is busy.
 // The TX program should wait until the busy IRQ is cleared by the RX program before attempting to transmit its next message.
 // The test is passed if all nodes in the bus receive all of the messages correctly.
@@ -54,7 +54,7 @@ func TestManyBroadcastBusy(t0 *testing.T) {
 				if err != nil {
 					t.Fatalf("error writing testMessage[%d] to node [%s]: %v", testMessageIndex, nodeA.rp2040.Label(), err)
 				}
-				t.Logf("node [%s] wrote message %08X to its TX FIFO", nodeA.rp2040.Label(), testMessages[testMessageIndex])
+				t.Logf("node [%s] wrote message %08X to its TX FIFO at cycle %d", nodeA.rp2040.Label(), testMessages[testMessageIndex], edbus.simulation.TickCount())
 				testMessageIndex++
 
 				rxBuffers := make([][]uint32, len(edbus.nodes))
@@ -73,7 +73,7 @@ func TestManyBroadcastBusy(t0 *testing.T) {
 						if err != nil {
 							t.Fatalf("error writing testMessage[%d] to node [%s]: %v", testMessageIndex, node.rp2040.Label(), err)
 						}
-						t.Logf("node [%s] wrote message %08X to its TX FIFO", node.rp2040.Label(), testMessages[testMessageIndex])
+						t.Logf("node [%s] wrote message %08X to its TX FIFO at cycle %d", node.rp2040.Label(), testMessages[testMessageIndex], edbus.simulation.TickCount())
 						testMessageIndex++
 					}
 

@@ -36,7 +36,7 @@ func TestSingleBroadcast(t0 *testing.T) {
 			if err != nil {
 				t.Fatalf("error writing testMessage to node [%s]: %v", nodeA.rp2040.Label(), err)
 			}
-			t.Logf("node [%s] wrote message %08X to its TX FIFO", nodeA.rp2040.Label(), testMessage)
+			t.Logf("node [%s] wrote message %08X to its TX FIFO at cycle %d", nodeA.rp2040.Label(), testMessage, edbus.simulation.TickCount())
 
 			rxBuffers := make([][]uint32, len(edbus.nodes))
 			for range ticksToSimulate {

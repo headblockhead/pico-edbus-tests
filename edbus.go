@@ -274,14 +274,15 @@ func programRXInit(r *pio.RP2040, clockDivisor uint) (offset uint, err error) {
 	return offset, nil
 }
 
+var programTXStrings []string
+var programRXStrings []string
+
 type edbus struct {
-	simulation       *simulation.Simulation
-	ebd              *simulation.Net
-	ebc              *simulation.Net
-	nodes            []*edbusNode
-	csv              *edbusCSV
-	programTXStrings []string
-	programRXStrings []string
+	simulation *simulation.Simulation
+	ebd        *simulation.Net
+	ebc        *simulation.Net
+	nodes      []*edbusNode
+	csv        *edbusCSV
 }
 
 func uintToNodeLabel(i uint) string {
@@ -341,13 +342,17 @@ func newEDBUS(t *testing.T, clockDivisor uint, nodeCount uint, maximumTicks uint
 	}
 
 	edbus.csv = newCSV(edbus, maximumTicks)
-	edbus.programTXStrings, err = programTX.Strings(2, false)
-	if err != nil {
-		return nil, err
+	if programTXStrings == nil {
+		programTXStrings, err = programTX.Strings(2, false)
+		if err != nil {
+			return nil, err
+		}
 	}
-	edbus.programRXStrings, err = programRX.Strings(0, false)
-	if err != nil {
-		return nil, err
+	if programRXStrings == nil {
+		programRXStrings, err = programRX.Strings(0, false)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	t.Cleanup(func() {
@@ -356,6 +361,8 @@ func newEDBUS(t *testing.T, clockDivisor uint, nodeCount uint, maximumTicks uint
 			if err != nil {
 				t.Errorf("failed to write trace.csv: %v", err)
 			}
+		} else {
+			edbus.csv = nil
 		}
 	})
 

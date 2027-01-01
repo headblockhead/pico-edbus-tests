@@ -22,8 +22,8 @@ func testForEachClockDivisor(t0 *testing.T, format string, test func(t *testing.
 }
 
 // testForEachTickOffset runs the test() function in a new subtest for all possible tick offsets created by the selected clock divisor.
-func testForEachTickOffset(t0 *testing.T, format string, divisor uint, test func(t *testing.T, tickOffset uint)) {
-	for tickOffset := range divisor {
+func testForEachTickOffset(t0 *testing.T, format string, upperExclusive uint, test func(t *testing.T, tickOffset uint)) {
+	for tickOffset := range upperExclusive {
 		t0.Run(fmt.Sprintf(format, tickOffset), func(t1 *testing.T) {
 			t1.Parallel()
 			test(t1, tickOffset)

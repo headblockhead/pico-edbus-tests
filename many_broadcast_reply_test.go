@@ -58,7 +58,7 @@ func TestManyBroadcastReply(t0 *testing.T) {
 				if err != nil {
 					t.Fatalf("error writing testMessage[%d] to node [%s]: %v", testMessageIndex, nodeA.rp2040.Label(), err)
 				}
-				t.Logf("node [%s] wrote message %08X to its TX FIFO", nodeA.rp2040.Label(), testMessages[testMessageIndex])
+				t.Logf("node [%s] wrote message %08X to its TX FIFO at cycle %d", nodeA.rp2040.Label(), testMessages[testMessageIndex], edbus.simulation.TickCount())
 				testMessageIndex++
 
 				rxBuffers := make([][]uint32, len(edbus.nodes))
@@ -81,7 +81,7 @@ func TestManyBroadcastReply(t0 *testing.T) {
 							if err != nil {
 								t.Fatalf("error writing testMessage[%d] to node [%s]: %v", testMessageIndex, node.rp2040.Label(), err)
 							}
-							t.Logf("node [%s] wrote message %08X to its TX FIFO", node.rp2040.Label(), testMessages[testMessageIndex])
+							t.Logf("node [%s] wrote message %08X to its TX FIFO at cycle %d", node.rp2040.Label(), testMessages[testMessageIndex], edbus.simulation.TickCount())
 							testMessageIndex++
 						}
 						return nil
@@ -112,7 +112,7 @@ func TestManyBroadcastReply(t0 *testing.T) {
 							if err != nil {
 								t.Fatalf("error writing testMessage[%d] to node [%s]: %v", testMessageIndex, node.rp2040.Label(), err)
 							}
-							t.Logf("node [%s] wrote message %08X to its TX FIFO", node.rp2040.Label(), testMessages[testMessageIndex])
+							t.Logf("node [%s] wrote message %08X to its TX FIFO at cycle %d", node.rp2040.Label(), testMessages[testMessageIndex], edbus.simulation.TickCount())
 							testMessageIndex++
 						}
 					}

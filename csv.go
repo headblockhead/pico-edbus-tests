@@ -57,7 +57,7 @@ func (c *edbusCSV) beginRow(edbus *edbus) {
 
 		nodeRow.txDividerTicksRemaining = int(node.stateMachineTX.ClockDividerTicksRemaining())
 		txProgramCounter := node.stateMachineTX.ProgramCounter()
-		nodeRow.txInstruction = edbus.programTXStrings[txProgramCounter-node.programTXOffset]
+		nodeRow.txInstruction = programTXStrings[txProgramCounter-node.programTXOffset]
 		nodeRow.txDelays = int(node.stateMachineTX.DelaysRemaining())
 		if node.stateMachineTX.Stalled() {
 			nodeRow.txInstruction = ""
@@ -65,7 +65,7 @@ func (c *edbusCSV) beginRow(edbus *edbus) {
 
 		nodeRow.rxDividerTicksRemaininge = int(node.stateMachineRX.ClockDividerTicksRemaining())
 		rxProgramCounter := node.stateMachineRX.ProgramCounter()
-		nodeRow.rxInstruction = edbus.programRXStrings[rxProgramCounter-node.programRXOffset]
+		nodeRow.rxInstruction = programRXStrings[rxProgramCounter-node.programRXOffset]
 		nodeRow.rxDelays = int(node.stateMachineRX.DelaysRemaining())
 		if node.stateMachineRX.Stalled() {
 			nodeRow.rxInstruction = ""
